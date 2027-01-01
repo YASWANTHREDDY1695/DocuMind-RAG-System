@@ -30,7 +30,7 @@ jobs:
             git reset --hard origin/main
             
             # Sync Python dependencies using local uv installation
-            uv pip install -r requirements.txt
+            uv pip install -r requirements-backend.txt
             
             # Restart backend and frontend systemd processes
             sudo systemctl restart documind_api.service
