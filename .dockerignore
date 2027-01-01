@@ -1,0 +1,8 @@
+.git
+.env
+.venv
+venv
+chroma_db
+chat_history
+data
+**/__pycache__

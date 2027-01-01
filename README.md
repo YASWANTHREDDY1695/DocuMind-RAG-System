@@ -1,127 +1,89 @@
-# 🧠 DocuMind: Enterprise-Grade RAG-Based Document Intelligence System
+# DocuMind
 
-DocuMind is an interview-grade, production-ready Retrieval-Augmented Generation (RAG) system. It features a high-performance **FastAPI backend** and a premium, dark-mode/glassmorphic **Streamlit frontend**. The system indexes PDF documents, persists them in a local **Chroma DB** vector store, and provides intelligent, conversational question-answering with exact **inline page citations** and **retrieved source snippet views** powered by **Groq Llama-3.1-8b-instant**.
+Ask questions about your PDFs and get answers with page citations. DocuMind then checks every citation against the text it retrieved.
 
----
+## Why check citations?
 
-## 🌟 Key Features
+A language model can cite a page that does not exist or does not say what the answer claims. DocuMind marks each citation:
 
-*   **Premium Glassmorphic UI:** Built with a modern, customized dark-mode aesthetic utilizing HSL Tailwind-like colors and fluid animations.
-*   **Fast API Architecture:** Fully isolated RESTful API endpoints for uploading, listing, deleting documents, querying, and managing session histories.
-*   **Local Vector DB & Embeddings:** Persisted ChromaDB utilizing HuggingFace's local embedding model (`all-MiniLM-L6-v2`) for quick semantic lookups.
-*   **Conversational History-Aware Retrieval:** Reformulates subsequent user queries based on context history to support continuous, multi-turn dialogue.
-*   **Smart Citation & Snippet Viewer:** Appends clickable, colorized page-number badges (`[📄 filename.pdf (P. X)]`) to factual statements and embeds source blockquotes in the UI.
-*   **AWS S3 Storage with Local Fallback:** Supports cloud document sync via Boto3, with automatic fallback to local disk storage if AWS keys are not configured.
-*   **Production Deployment Ready:** Includes Nginx proxy configs and Systemd service templates for robust staging/production deployment.
+| Mark | Meaning |
+|---|---|
+| Green ✓ | The cited page was retrieved, shares at least half of the claim's words, and contains all its numbers |
+| Orange "check this" | The page was retrieved, but the wording or a number does not match |
+| Red "not in sources" | The cited page was never retrieved |
 
----
+The check compares words and numbers, so it runs without another model call. It does not understand meaning: a reworded claim can be marked orange, and a sentence that reverses the source's meaning can still pass.
 
-## 🏗️ Architecture Flow
+## How it works
 
 ```mermaid
 graph TD
-    A[User PDF] -->|Upload| B(FastAPI Server)
-    B -->|PyPDF Parsing & Chunking| C(Recursive Splitter)
-    C -->|Metadata Enrichment| D(Source & Page Tags)
-    D -->|HuggingFace Embeddings| E[(Chroma DB Vector Store)]
-    D -->|Optional Sync| F[AWS S3 / Local Storage]
-    
-    G[User Query] -->|Streamlit Frontend| H(FastAPI /api/query)
-    H -->|Reformulate with Session History| I(Llama-3.1-8b-instant)
-    I -->|Semantic Search| E
-    E -->|Retrieve Context Chunks| J(Stuff Documents Chain)
-    J -->|Generate Cited Answer| K[Streamlit UI with Badges & Snippets]
+    A[PDF] --> B[Split into 1,000-character chunks with file and page]
+    B --> C[(Chroma index)]
+    Q[Question] --> R[Rewrite using chat history]
+    R --> E[Search by meaning: embeddings]
+    R --> K[Search by wording: BM25]
+    C --> E
+    C --> K
+    E --> F[Merge rankings, keep the top 6]
+    K --> F
+    F --> L[Groq model answers and cites]
+    L --> V[Check each citation]
+    V --> U[Streamlit interface]
 ```
 
----
+## Search quality
 
-## 🛠️ Technology Stack
+`evals/retrieval.py` asks 24 questions about "Attention Is All You Need" and checks whether the passage containing the answer is found. A second, unrelated PDF was indexed alongside it.
 
-*   **LLM Inference:** [Groq Cloud API](https://console.groq.com/) (`llama-3.1-8b-instant`)
-*   **Orchestration:** LangChain (LCEL)
-*   **Vector Database:** Chroma DB
-*   **Embedding Model:** HuggingFace `all-MiniLM-L6-v2` (runs locally)
-*   **Backend Framework:** FastAPI (Uvicorn web server)
-*   **Frontend Interface:** Streamlit
-*   **File Storage:** AWS S3 (via Boto3) / Local Storage Fallback
+| Search | Passages used | Answer found |
+|---|---|---|
+| Two passages from every document (previous) | 4 | 19 of 24 |
+| Embeddings only | 4 | 20 of 24 |
+| Embeddings only | 6 | 21 of 24 |
+| Embeddings and BM25 | 4 | 23 of 24 |
+| **Embeddings and BM25 (in use)** | 6 | **23 of 24** |
 
----
+This is a small test on one paper, so treat it as a regression check, not a general benchmark.
 
-## 🚀 Setup & Installation
+## Run it
 
-### Prerequisites
-*   Python 3.11+
-*   A **Groq API Key** (Get it free at [Groq Console](https://console.groq.com/))
+You need Python 3.11 and a free [Groq API key](https://console.groq.com/).
 
-### 1. Clone & Navigate to Project
 ```bash
-cd P:\Praneeth\College\Projects\RAG
-```
-
-### 2. Create and Activate Virtual Environment
-```bash
+git clone https://github.com/YASWANTHREDDY1695/DocuMind-RAG-System.git
+cd DocuMind-RAG-System
 python -m venv .venv
-# On Windows:
-.\.venv\Scripts\activate
-# On macOS/Linux:
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-Create a file named `.env` in the root directory (based on `.env.example`):
-```env
-GROQ_API_KEY=gsk_your_actual_groq_api_key_here
-CHROMA_DB_DIR=chroma_db
-EMBEDDING_MODEL_NAME=all-MiniLM-L6-v2
-LLM_MODEL_NAME=llama-3.1-8b-instant
-
-# Optional AWS S3 Configurations (Leaves empty for local fallback storage)
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
-AWS_REGION=us-east-1
-AWS_S3_BUCKET_NAME=
-```
-
----
-
-## 🏃 Run the Application
-
-You need to run both the FastAPI Backend and the Streamlit Frontend.
-
-### 1. Start the Backend API Server
-In your terminal (with the virtual environment activated), run:
-```bash
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-backend.txt
+cp .env.example .env               # then add your GROQ_API_KEY
 python main.py
 ```
-*The API will start listening on `http://127.0.0.1:8000`.*
 
-### 2. Start the Streamlit Frontend Client
-Open a **new terminal**, navigate to the project directory, activate the `.venv`, and run:
+In a second terminal:
+
 ```bash
-streamlit run app.py --server.port 8502
-```
-*The interface will automatically open in your browser at `http://localhost:8502`.*
-
----
-
-## 🧪 Running Tests
-
-The project includes unit and integration tests covering ingestion, querying, API routing, and storage fallbacks.
-To run the test suite:
-```bash
-pytest tests/
+streamlit run app.py
 ```
 
----
+Or with Docker, after creating `.env`: `docker compose up --build`, then open http://localhost:8501.
 
-## 📦 Deployment Configuration
+`requirements.txt` holds only what the interface needs on Streamlit Cloud.
 
-Production deployment service files can be found in the `deployment/` directory:
-*   `documind_api.service` & `documind_ui.service`: Systemd service configurations.
-*   `nginx.conf`: Nginx reverse-proxy setup for domain bindings.
-*   `.github/workflows/deploy.yml`: GitHub Actions CI/CD configuration.
+## Test it
+
+```bash
+python -m pytest tests                # no API key needed
+python scripts/download_sample.py
+python -m evals.retrieval             # downloads the embedding model on first use
+```
+
+## Before you put it online
+
+- Set `DOCUMIND_API_KEY`. Without it, anyone who can reach the API can read and delete documents.
+- The key is shared. There are no user accounts, so everyone using one deployment sees the same documents.
+- The interface itself has no login. Put it behind one if the documents are private.
+- Questions and the retrieved passages are sent to Groq. Embeddings are computed on your machine.
+- Scanned PDFs need OCR first.
+
+`deployment/` has systemd and Nginx files for a single server.

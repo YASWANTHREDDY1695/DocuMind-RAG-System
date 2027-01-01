@@ -1,9 +1,8 @@
 name: Auto Deploy to AWS EC2
 
+# Runs only when started by hand from the Actions tab
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -30,7 +29,7 @@ jobs:
             git reset --hard origin/main
             
             # Sync Python dependencies using local uv installation
-            uv pip install -r requirements.txt
+            uv pip install -r requirements-backend.txt
             
             # Restart backend and frontend systemd processes
             sudo systemctl restart documind_api.service

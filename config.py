@@ -7,7 +7,18 @@ load_dotenv()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 CHROMA_DB_DIR = os.getenv("CHROMA_DB_DIR", "chroma_db")
 EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "all-MiniLM-L6-v2")
-LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "llama-3.1-8b-instant")
+LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "qwen/qwen3.8-27b")
+
+# Retrieval
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 200
+TOP_K = int(os.getenv("TOP_K", "6"))
+
+# Access and limits
+API_KEY = os.getenv("DOCUMIND_API_KEY", "")  # when set, every /api call must send it as X-API-Key
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "200"))
+MAX_QUERY_LENGTH = 500
 
 # AWS Credentials and S3 configurations
 AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")

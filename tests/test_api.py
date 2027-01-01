@@ -1,5 +1,9 @@
+import os
+
+import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import patch, MagicMock
+import config
 from api.routes import app
 
 client = TestClient(app)
@@ -97,3 +101,56 @@ def test_get_session_history_endpoint(mock_get_history):
         {"role": "assistant", "content": "Hi there"}
     ]
     mock_get_history.assert_called_once_with("test_api_session")
+
+
+def upload(name, content=b"%PDF-1.4 test"):
+    return client.post("/api/ingest", files={"file": (name, content, "application/pdf")})
+
+
+@pytest.mark.parametrize("name", ["../../escape.pdf", "..\\..\\escape.pdf", "/etc/escape.pdf"])
+@patch("api.routes.upload_file_to_s3", return_value=True)
+@patch("api.routes.ingest_pdf", return_value=["chunk"])
+def test_upload_name_cannot_leave_its_folder(mock_ingest, mock_store, name):
+    assert upload(name).status_code == 200
+    path = mock_ingest.call_args.args[0]
+    assert os.path.basename(path) == "escape.pdf"
+    assert ".." not in path
+    assert mock_store.call_args.args[1] == "escape.pdf"
+
+
+@patch("api.routes.ingest_pdf")
+def test_bad_uploads_are_refused(mock_ingest, monkeypatch):
+    assert upload("notes.txt").status_code == 400
+    assert upload("fake.pdf", b"MZ not a pdf").status_code == 400
+    monkeypatch.setattr(config, "MAX_UPLOAD_MB", 0)
+    assert upload("big.pdf").status_code == 413
+    mock_ingest.assert_not_called()
+
+
+def test_api_key_is_enforced_when_set(monkeypatch):
+    assert client.get("/api/documents").status_code == 200
+    monkeypatch.setattr(config, "API_KEY", "right")
+    assert client.get("/api/documents").status_code == 401
+    assert client.get("/api/documents", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get("/api/documents", headers={"X-API-Key": "right"}).status_code == 200
+    assert client.get("/").status_code == 200
+
+
+def test_no_fake_login_and_no_open_cors():
+    assert client.post("/auth/login").status_code == 404
+    response = client.get("/api/documents", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in response.headers
+
+
+@patch("api.routes.get_conversational_rag_chain", side_effect=RuntimeError("secret path C:/keys"))
+def test_errors_do_not_leak_details(_):
+    response = client.post("/api/query", json={"question": "hi", "session_id": "s1"})
+    assert response.status_code == 500
+    assert "secret" not in response.text
+
+
+@patch("api.routes.get_conversational_rag_chain", side_effect=FileNotFoundError)
+def test_asking_before_uploading_gives_a_clear_message(_):
+    response = client.post("/api/query", json={"question": "hi", "session_id": "s1"})
+    assert response.status_code == 409
+    assert "Upload a document" in response.json()["detail"]

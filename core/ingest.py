@@ -21,12 +21,14 @@ def ingest_pdf(file_path: str) -> List[Document]:
     
     print(f"Splitting {len(documents)} pages into chunks...")
     text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000,
-        chunk_overlap=200,
+        chunk_size=config.CHUNK_SIZE,
+        chunk_overlap=config.CHUNK_OVERLAP,
         length_function=len,
         add_start_index=True
     )
     chunks = text_splitter.split_documents(documents)
+    if not chunks:
+        raise ValueError("No readable text found. Scanned PDFs need OCR before they can be indexed.")
     
     # Enrich metadata for each chunk with source, page and unique chunk_id
     filename = os.path.basename(file_path)
@@ -44,8 +46,15 @@ def ingest_pdf(file_path: str) -> List[Document]:
     vector_store = Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
+        ids=[chunk.metadata["chunk_id"] for chunk in chunks],
         persist_directory=config.CHROMA_DB_PATH
     )
+
+    # Uploading a file again replaces it, so drop chunks left over from the earlier version
+    current = {chunk.metadata["chunk_id"] for chunk in chunks}
+    stale = [i for i in vector_store.get(where={"source": filename})["ids"] if i not in current]
+    if stale:
+        vector_store.delete(ids=stale)
     
     print("Ingestion and persistence completed successfully!")
     return chunks

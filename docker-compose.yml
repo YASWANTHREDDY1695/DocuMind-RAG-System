@@ -1,0 +1,27 @@
+services:
+  api:
+    build: .
+    image: documind
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      CHROMA_DB_DIR: chroma_db
+    volumes:
+      - index:/app/chroma_db
+      - files:/app/data
+      - history:/app/chat_history
+      - models:/root/.cache/huggingface
+  ui:
+    image: documind
+    depends_on: [api]
+    env_file: .env
+    environment:
+      API_BASE_URL: http://api:8000/api
+    command: streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "127.0.0.1:8501:8501"
+volumes:
+  index:
+  files:
+  history:
+  models:
