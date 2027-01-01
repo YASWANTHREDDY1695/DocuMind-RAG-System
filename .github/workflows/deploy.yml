@@ -1,9 +1,8 @@
 name: Auto Deploy to AWS EC2
 
+# Runs only when started by hand from the Actions tab
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   deploy:
